@@ -16,6 +16,9 @@ $ld = array('@context' => 'https://schema.org', '@graph' => array(
     array('@type' => 'WebPage', 'name' => $title, 'url' => $url, 'description' => $desc, 'inLanguage' => 'ja'),
     array('@type' => 'SoftwareApplication', 'name' => 'Kurage 点検', 'applicationCategory' => 'BusinessApplication', 'operatingSystem' => 'Web（PHP）',
           'url' => $url, 'image' => $url . 'ktenken-ogp.png', 'description' => $desc, 'publisher' => array('@type' => 'Organization', 'name' => '株式会社エクスブリッジ', 'url' => 'https://exbridge.jp/')),
+    array('@type' => 'VideoObject', 'name' => 'Kurage 点検 40秒PV', 'description' => $desc,
+          'thumbnailUrl' => 'https://kurage.exbridge.jp/pv/ktenken-pv-poster.jpg', 'contentUrl' => 'https://kurage.exbridge.jp/pv/ktenken-pv-40s.mp4',
+          'uploadDate' => '2026-12-08', 'duration' => 'PT41S'),
     array('@type' => 'FAQPage', 'mainEntity' => array_map(fn($q) => array('@type' => 'Question', 'name' => $q[0], 'acceptedAnswer' => array('@type' => 'Answer', 'text' => $q[1])), $faq)),
     array('@type' => 'BreadcrumbList', 'itemListElement' => array(
         array('@type' => 'ListItem', 'position' => 1, 'name' => 'デモ一覧', 'item' => 'https://proto.exbridge.jp/'),
@@ -91,6 +94,11 @@ footer{padding:26px 0 36px;text-align:center;font-size:13px;color:var(--mut)}foo
   </div>
   <img class="mascot" src="https://kurage.exbridge.jp/images/kurage-mascot-cutout.png" width="240" height="240" alt="Kurage のマスコット">
 </div>
+
+<section><h2>40秒で分かる、Kurage 点検</h2>
+<video controls preload="none" playsinline poster="https://kurage.exbridge.jp/pv/ktenken-pv-poster.jpg" style="width:100%;height:auto;border-radius:16px;background:#12202f;display:block">
+<source src="https://kurage.exbridge.jp/pv/ktenken-pv-40s.mp4" type="video/mp4"></video>
+<p class="hint">映像生成: MiniMax H3（セルフホスト）</p></section>
 
 <section><h2>できること</h2><div class="grid3">
   <div class="card"><span class="tag">点検する人</span><h3>QRコードを撮るだけで、その設備の点検表</h3><p>スマホの標準のカメラで読んでも、画面の「QRを撮って点検する」で撮っても開きます。アプリのインストールはいりません。</p></div>
