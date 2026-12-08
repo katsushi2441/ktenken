@@ -1,0 +1,5 @@
+outputs/*
+!outputs/ktenken-ogp.png
+tests/*.y4m
+public/ktenken_config.php
+public/ktenken_data/
