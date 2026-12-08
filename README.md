@@ -4,6 +4,7 @@
 消火器・AED・誘導灯・フォークリフト・社用車などの日常点検と見回りを、紙の点検表の代わりに記録するシステム。
 
 - デモ: https://proto.exbridge.jp/ktenken/
+- 導入版（説明書つき・導入の相談）: https://kappstore.exbridge.jp/app.php?id=5fa4d3eefd3be9c8
 - 置き方: [docs/01_setup.md](docs/01_setup.md)
 - MIT License / 株式会社エクスブリッジ
 

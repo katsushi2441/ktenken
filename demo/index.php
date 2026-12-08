@@ -118,8 +118,8 @@ footer{padding:26px 0 36px;text-align:center;font-size:13px;color:var(--mut)}foo
 </section>
 
 <section><div class="card" style="text-align:center"><h2 style="margin-bottom:6px">自社の設備で使いたい方へ</h2>
-<p>PHPが動くサーバーに置くだけで動くシステムです。自社の設備に合わせた点検表づくり、既存の設備台帳の取り込み、設置までご相談いただけます。</p>
-<p class="btns" style="justify-content:center;margin-top:12px"><a class="btn" href="https://exbridge.jp/contact.php?ref=ktenken-demo&amp;subject=<?= rawurlencode('「Kurage 点検」の導入について') ?>#form">導入について相談する</a><a class="btn ghost" href="ktenken.php">デモを開く</a></p></div></section>
+<p>PHPが動くサーバーに置くだけで動くシステムです。ソースコードごとお渡しするので、月額はかかりません。自社の設備に合わせた点検表づくり、既存の設備台帳の取り込み、設置までご相談いただけます。</p>
+<p class="btns" style="justify-content:center;margin-top:12px"><a class="btn" href="https://kappstore.exbridge.jp/app.php?id=5fa4d3eefd3be9c8#ref=ktenken-demo">導入版を見る（税込220,000円）</a><a class="btn ghost" href="https://exbridge.jp/contact.php?ref=ktenken-demo&amp;subject=<?= rawurlencode('「Kurage 点検」の導入について') ?>#form">導入について相談する</a></p></div></section>
 </main>
 <footer><a href="https://proto.exbridge.jp/">デモ一覧</a>　｜　<a href="https://exbridge.jp/">株式会社エクスブリッジ</a>
 <p style="margin:6px 0">これはデモです。</p><script src="https://kurage.exbridge.jp/partner-bar.js" defer></script></footer>
