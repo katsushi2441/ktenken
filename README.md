@@ -6,6 +6,7 @@
 - デモ: https://proto.exbridge.jp/ktenken/
 - 導入版（説明書つき・導入の相談）: https://kappstore.exbridge.jp/app.php?id=5fa4d3eefd3be9c8
 - 置き方: [docs/01_setup.md](docs/01_setup.md)
+- AI（Claude など）から読む: [docs/02_ai_mcp.md](docs/02_ai_mcp.md)
 - MIT License / 株式会社エクスブリッジ
 
 ## できること
@@ -16,6 +17,7 @@
 - 設備ごとの点検の間隔から次回の期限を計算。不良あり・期限切れ・まもなく期限・良好を一覧の上に数で表示
 - 月ごとの記録の一覧・印刷・CSV
 - 点検表は6種類入り（消火器・AED・誘導灯と非常灯・フォークリフト始業前・社用車の日常点検・そのほか）。設定ファイルで差し替え・追加
+- AI（MCP）の窓口。Claude などから、設備と状態・点検が要る設備・点検の記録を読める（読むだけ。合言葉を設定したときだけ開く）
 
 ## できないこと
 

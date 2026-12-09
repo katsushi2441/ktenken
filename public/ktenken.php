@@ -22,6 +22,7 @@ kt_def('KT_INSPECT_PIN', '');                       // 点検する人の暗証�
 kt_def('KT_DATA_DIR', __DIR__ . '/ktenken_data');
 kt_def('KT_DEMO', false);                           // デモ（訪問者ごとに別のデータを作り、2日で消す）
 kt_def('KT_SOON_DAYS', 14);                         // 期限の何日前から「まもなく」にするか
+kt_def('KT_API_TOKEN', '');                         // AI（MCP）の窓口の合言葉（空なら窓口は閉じている）
 kt_def('KT_BRAND_COLOR', '#0a9a8f');
 
 /** 設備の種類ごとの点検表。'記号' => [名前, 点検の間隔（日）, [項目…]]。ktenken_config.php の KT_KINDS で差し替えられる。 */
@@ -251,6 +252,10 @@ session_name('ktenken'); session_start();
 $p = (string)($_GET['p'] ?? '');
 if (isset($_GET['e']) && $p === '') $p = 'check';
 
+/* ---- AI（MCP）からの窓口（2026-12-09）。合言葉は KT_API_TOKEN（空なら閉じている＝404）。デモでは開かない。
+ * AI は読むだけ：設備と状態・点検が要る設備・点検の記録。設備の登録や記録の追加・修正はできない。
+ * 手元の PC の ktenken_mcp.php（MCP のブリッジ）が呼ぶ。 */
+if (($_GET['api'] ?? '') === 'mcp') { kt_api_mcp(); exit; }
 if ($p === 'scan_api') { kt_api_scan(); exit; }
 if ($p === 'photo') { kt_page_photo(); exit; }
 if ($p === 'pin' || (!kt_can_inspect() && in_array($p, array('check', 'scan'), true))) { kt_page_pin($p); exit; }
@@ -345,6 +350,59 @@ function kt_api_scan(): void
     $e = kt_eq_by_token(kt_token_from($text));
     if (!$e) { $out(200, array('ok' => false, 'error' => 'この QRコードは、登録されている設備のものではありません。')); return; }
     $out(200, array('ok' => true, 'url' => kt_u('check', array('e' => $e['token']))));
+}
+
+/** AI の窓口。POST の JSON {cmd, args} を受けて、読むだけの結果を JSON で返す。 */
+function kt_api_mcp(): void
+{
+    header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store');
+    $out = function (int $c, array $a): void { http_response_code($c); echo json_encode($a, JSON_UNESCAPED_UNICODE); };
+    $tok = (string)KT_API_TOKEN;
+    if ($tok === '' || KT_DEMO) { $out(404, array('ok' => false, 'error' => 'AI の窓口は閉じています（KT_API_TOKEN が空）')); return; }
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { $out(405, array('ok' => false, 'error' => 'POST で呼んでください')); return; }
+    // 合言葉の間違いが10分に10回を超えた接続元は、しばらく止める
+    $ff = kt_dir() . '/mcp_fail.json'; $now = time(); $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $fails = is_file($ff) ? (json_decode((string)file_get_contents($ff), true) ?: array()) : array();
+    $mine = array_values(array_filter($fails[$ip] ?? array(), function ($t) use ($now) { return $t > $now - 600; }));
+    if (count($mine) >= 10) { $out(429, array('ok' => false, 'error' => '合言葉の間違いが続いたため、しばらく止めています')); return; }
+    $sent = (string)($_SERVER['HTTP_X_KTENKEN_TOKEN'] ?? '');
+    if ($sent === '' || !hash_equals($tok, $sent)) {
+        $mine[] = $now; $fails[$ip] = $mine; @file_put_contents($ff, json_encode($fails), LOCK_EX);
+        $out(401, array('ok' => false, 'error' => '合言葉（トークン）が違います')); return;
+    }
+    $in = json_decode((string)file_get_contents('php://input'), true);
+    if (!is_array($in)) { $out(400, array('ok' => false, 'error' => '本文は JSON で送ってください')); return; }
+    $cmd = (string)($in['cmd'] ?? ''); $a = is_array($in['args'] ?? null) ? $in['args'] : array();
+    $db = kt_db();
+    $eq = function (array $e): array {
+        $st = kt_status($e); $k = kt_kind($e['kind']);
+        return array('id' => (int)$e['id'], 'name' => $e['name'], 'kind' => $k[0], 'place' => (string)$e['place'], 'cycle' => kt_days_label((int)$e['cycle_days']),
+            'status' => $st[1], 'last_at' => $e['last_at'], 'next_due' => $e['next_due'], 'note' => (string)$e['note']);
+    };
+    $all = array_map($eq, $db->query('SELECT * FROM equipment WHERE active = 1 ORDER BY place, name')->fetchAll());
+    try {
+        if ($cmd === 'summary') {
+            $n = array(); foreach ($all as $e) $n[$e['status']] = ($n[$e['status']] ?? 0) + 1;
+            $m = $db->prepare("SELECT COUNT(*) c, SUM(result = 'ng') ng FROM records WHERE substr(at,1,7) = ?"); $m->execute(array(date('Y-m'))); $r = $m->fetch();
+            $res = array('today' => kt_today(), 'equipment' => count($all), 'by_status' => $n, 'records_this_month' => (int)$r['c'], 'ng_records_this_month' => (int)$r['ng']);
+        } elseif ($cmd === 'equipment') {
+            $q = trim((string)($a['q'] ?? ''));
+            $res = array_values(array_filter($all, function ($e) use ($q) { return $q === '' || mb_stripos($e['name'] . ' ' . $e['kind'] . ' ' . $e['place'] . ' ' . $e['status'], $q) !== false; }));
+        } elseif ($cmd === 'due') {
+            $res = array_values(array_filter($all, function ($e) { return $e['status'] !== '良好'; }));
+        } elseif ($cmd === 'records') {
+            $ym = (string)($a['month'] ?? date('Y-m'));
+            if (!preg_match('/^\d{4}-\d{2}$/', $ym)) throw new InvalidArgumentException('month は YYYY-MM');
+            $id = (int)($a['equipment_id'] ?? 0); $only_ng = !empty($a['only_ng']); $res = array();
+            foreach (kt_records($ym) as $x) {
+                if ($id && (int)$x['equipment_id'] !== $id) continue;
+                if ($only_ng && $x['result'] !== 'ng') continue;
+                $res[] = array('at' => $x['at'], 'equipment_id' => (int)$x['equipment_id'], 'equipment' => $x['name'], 'kind' => $x['kind_name'], 'place' => (string)$x['place'],
+                    'result' => $x['result'] === 'ng' ? '不良あり' : '良好', 'ng_items' => $x['ng'], 'memo' => (string)$x['memo'], 'inspector' => (string)$x['inspector'], 'has_photo' => !empty($x['photo']));
+            }
+        } else { $out(400, array('ok' => false, 'error' => '知らない cmd です: ' . $cmd)); return; }
+    } catch (InvalidArgumentException $e) { $out(400, array('ok' => false, 'error' => $e->getMessage())); return; }
+    $out(200, array('ok' => true, 'result' => $res));
 }
 
 function kt_page_check(): void
