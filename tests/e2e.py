@@ -26,7 +26,9 @@ try:
         n[0] += 1; ws.send(json.dumps({'id': n[0], 'method': m, 'params': p}))
         while True:
             r = json.loads(ws.recv())
-            if r.get('id') == n[0]: return r.get('result', {})
+            if r.get('id') == n[0]:
+                if 'error' in r: raise SystemExit(f'CDP の命令が失敗: {m} / {r["error"]}')   # メソッド名の打ち間違いなどを黙って通さない
+                return r.get('result', {})
     def js(e): return cmd('Runtime.evaluate', expression=e, returnByValue=True, awaitPromise=True).get('result', {}).get('value')
     def wait(expr, sec=40):
         t = time.time()
