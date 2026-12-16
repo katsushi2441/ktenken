@@ -42,10 +42,11 @@
 | `public/ktenken.php` | 製品の本体（1ファイル） |
 | `public/lib/zxing/` | QR の読み取り（khanamiryan/php-qrcode-detector-decoder・MIT / Apache-2.0） |
 | `public/lib/qrcode.min.js` | QR の作成（qrcode-generator 1.4.4・MIT。表示は `lib/NOTICE.txt`） |
+| `public/ktenken_mcp.php` | AI（MCP）のブリッジ。手元の PC で動かす（サーバーに置いても、ブラウザから開くと 404）。[docs/02_ai_mcp.md](docs/02_ai_mcp.md) |
 | `demo/` | デモ（proto.exbridge.jp/ktenken/）の説明ページと設定 |
 | `docs/01_setup.md` | 置き方の説明書 |
 | `scripts/build_package.sh` | 配布用の zip を作る |
-| `tests/make_fake_cam.py`・`tests/e2e.py` | カメラ映像の代わりの動画を流す通し試験（`e2e.py ok` / `e2e.py unknown`） |
+| `tests/make_fake_cam.py`・`tests/e2e.py`・`tests/e2e_file.py` | カメラ映像の代わりの動画を流す通し試験（`e2e.py ok` / `e2e.py unknown`）と、カメラの映像が使えない端末の写真の入力の試験 |
 
 ## デモの作り
 

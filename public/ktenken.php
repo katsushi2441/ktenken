@@ -25,8 +25,9 @@ kt_def('KT_SOON_DAYS', 14);                         // 期限の何日前から�
 kt_def('KT_API_TOKEN', '');                         // AI（MCP）の窓口の合言葉（空なら窓口は閉じている）
 kt_def('KT_BRAND_COLOR', '#0a9a8f');
 
-/** 設備の種類ごとの点検表。'記号' => [名前, 点検の間隔（日）, [項目…]]。ktenken_config.php の KT_KINDS で差し替えられる。 */
-kt_def('KT_KINDS', array(
+/** 設備の種類ごとの点検表（標準の6種類）。'記号' => [名前, 点検の間隔（日）, [項目…]]。
+ * ktenken_config.php の KT_KINDS に書いたものが足される（同じ記号なら差し替え）。 */
+const KT_KINDS_STD = array(
     'shokaki' => array('消火器', 180, array(
         '設置場所：通路や避難の邪魔にならず、すぐ持ち出せる', '標識：「消火器」の標識が見える', '本体：変形・腐食・さびがない', '安全栓：付いていて、封が切れていない',
         'レバー：変形・損傷がない', 'キャップ：ゆるみがない', 'ホース・ノズル：ひび割れ・詰まりがない', '圧力計：針が緑の範囲にある', '期限：使用期限・製造年が範囲内')),
@@ -39,16 +40,19 @@ kt_def('KT_KINDS', array(
     'car' => array('社用車（日常点検）', 1, array(
         'タイヤ：空気圧・亀裂・溝', 'ランプ：ヘッドライト・ブレーキ・ウインカー', 'ブレーキ：踏みしろ・液の量', 'エンジンオイル：量', 'ウォッシャー液：量', '異常：異音・異臭がない')),
     'other' => array('そのほかの設備', 30, array('外観：破損・汚れがない', '動作：ふだんどおり動く', '周り：物が置かれていない')),
-));
+);
+kt_def('KT_KINDS', array());
 
 /* ================= 共通 ================= */
 function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 function kt_self(): string { return strtok((string)($_SERVER['REQUEST_URI'] ?? '/ktenken.php'), '?'); }
 function kt_base(): string { return ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . kt_self(); }
 function kt_u(string $p = '', array $q = array()): string { $q = ($p !== '' ? array('p' => $p) : array()) + $q; return kt_self() . ($q ? '?' . http_build_query($q) : ''); }
+function kt_cookie_path(): string { return rtrim(str_replace('\\', '/', dirname(kt_self())), '/') . '/'; }   // 一番上に置いても「//」にしない
 function kt_https(): bool { return isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'; }
 function kt_today(): string { return date('Y-m-d'); }
-function kt_kind(string $k): array { $a = KT_KINDS; return $a[$k] ?? $a['other']; }
+function kt_kinds(): array { return array_merge(KT_KINDS_STD, is_array(KT_KINDS) ? KT_KINDS : array()); }
+function kt_kind(string $k): array { $a = kt_kinds(); return $a[$k] ?? $a['other']; }
 
 /** デモのときの、訪問者ごとの置き場の記号。QR の URL に d=… が付いていれば、同じ置き場に入る（パソコンとスマホで同じデータを見るため）。 */
 function kt_sandbox(): string
@@ -62,7 +66,7 @@ function kt_sandbox(): string
     elseif (preg_match('/^[a-f0-9]{16}$/', $c) && is_dir(KT_DATA_DIR . '/demo/' . $c)) $id = $c;
     elseif (preg_match('/bot|crawl|spider|slurp|preview|fetch|curl|python|http|monitor/i', (string)($_SERVER['HTTP_USER_AGENT'] ?? 'bot'))) return $id = '0000000000000000';   // 巡回ロボットは共通の置き場（訪問ごとに増やさない）
     else $id = bin2hex(random_bytes(8));
-    if ($id !== $c) setcookie('kt_d', $id, array('expires' => time() + 86400 * 2, 'path' => dirname(kt_self()) . '/', 'secure' => kt_https(), 'httponly' => true, 'samesite' => 'Lax'));
+    if ($id !== $c) setcookie('kt_d', $id, array('expires' => time() + 86400 * 2, 'path' => kt_cookie_path(), 'secure' => kt_https(), 'httponly' => true, 'samesite' => 'Lax'));
     return $id;
 }
 function kt_dir(): string
@@ -70,9 +74,10 @@ function kt_dir(): string
     $d = KT_DATA_DIR . (KT_DEMO ? '/demo/' . kt_sandbox() : '');
     if (!is_dir($d)) {
         mkdir($d, 0700, true);
-        if (!is_file(KT_DATA_DIR . '/.htaccess')) file_put_contents(KT_DATA_DIR . '/.htaccess', "Require all denied\n");
         if (KT_DEMO) kt_demo_sweep();
     }
+    // 置き場を人が先に作っていても、外から読めない設定を必ず置く（写真も守る）
+    if (!is_file(KT_DATA_DIR . '/.htaccess')) @file_put_contents(KT_DATA_DIR . '/.htaccess', "Require all denied\n");
     return $d;
 }
 /** デモの置き場のうち、2日たったものを消す。 */
@@ -175,7 +180,7 @@ function kt_demo_seed(PDO $db): void
     $ir = $db->prepare('INSERT INTO records (equipment_id,at,inspector,result,items,memo) VALUES (?,?,?,?,?,?)');
     foreach ($rows as $r) {
         list($tok, $name, $kind, $place, $ago, $res) = $r; $k = kt_kind($kind);
-        $last = $ago === null ? null : date('Y-m-d H:i:s', strtotime("-$ago days 09:" . str_pad((string)(10 + strlen($name) % 40), 2, '0', STR_PAD_LEFT)));
+        $last = $ago === null ? null : date('Y-m-d H:i:s', min(time(), strtotime("-$ago days 09:" . str_pad((string)(10 + strlen($name) % 40), 2, '0', STR_PAD_LEFT))));
         $due = $last ? date('Y-m-d', strtotime(substr($last, 0, 10) . ' +' . $k[1] . ' days')) : null;
         $ie->execute(array($tok, $name, $kind, $place, $k[1], $last, $res, $due, date('Y-m-d H:i:s', strtotime('-400 days'))));
         if (!$last) continue;
@@ -258,7 +263,7 @@ if (isset($_GET['e']) && $p === '') $p = 'check';
 if (($_GET['api'] ?? '') === 'mcp') { kt_api_mcp(); exit; }
 if ($p === 'scan_api') { kt_api_scan(); exit; }
 if ($p === 'photo') { kt_page_photo(); exit; }
-if ($p === 'pin' || (!kt_can_inspect() && in_array($p, array('check', 'scan'), true))) { kt_page_pin($p); exit; }
+if ($p === 'pin' || (!kt_can_inspect() && in_array($p, array('', 'check', 'scan', 'equip'), true))) { kt_page_pin($p); exit; }
 if (in_array($p, array('manage', 'labels', 'records', 'csv'), true) && !kt_is_admin()) { kt_page_login($p); exit; }
 switch ($p) {
     case 'scan': kt_page_scan(); break;
@@ -322,14 +327,14 @@ function kt_page_scan(): void
     kt_head('QRを撮る｜Kurage 点検'); kt_top('');
     echo '<div id="s-cam"><div class="cam"><video id="video" playsinline muted autoplay></video><div class="guide"></div><div class="hint">枠の中に設備の QRコードを入れてください</div></div>'
        . '<div class="row"><button class="btn big" id="b-shot">撮影する</button><a class="btn gray" href="' . h(kt_u()) . '">やめる</a></div></div>'
-       . '<div id="s-file" class="card" hidden><h1>設備の QRコードを撮影してください</h1><p class="mut">この端末ではカメラの画面を直接表示できないため、端末のカメラを起動して撮影します。</p>'
+       . '<div id="s-file" class="card" hidden><h1>設備の QRコードを撮影してください</h1><p class="mut" id="file-why">この端末ではカメラの画面を直接表示できないため、端末のカメラを起動して撮影します。</p>'
        . '<input type="file" id="file" accept="image/*" capture="environment" hidden><div class="row"><button class="btn big" id="b-file">カメラを起動する</button><a class="btn gray" href="' . h(kt_u()) . '">やめる</a></div></div>'
        . '<div id="s-wait" class="card" hidden><p style="text-align:center;font-weight:800;padding:26px 0;margin:0">QRコードを読み取っています…</p></div>'
        . '<div id="s-err" class="card" hidden><div class="err" id="errmsg"></div><div class="row"><button class="btn big" id="b-retry">もう一度撮る</button><a class="btn gray" href="' . h(kt_u()) . '">一覧から選ぶ</a></div></div><canvas id="cv" hidden></canvas>';
     echo '<script>(function(){var $=function(i){return document.getElementById(i)},ids=["s-cam","s-file","s-wait","s-err"],st=null,mode="cam";'
        . 'function show(i){ids.forEach(function(x){$(x).hidden=x!==i})}function stop(){if(st){st.getTracks().forEach(function(t){t.stop()});st=null}}'
        . 'function open(){if(mode==="file"||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){mode="file";show("s-file");return}'
-       . 'navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}}).then(function(s){st=s;$("video").srcObject=s;show("s-cam");return $("video").play()}).catch(function(){mode="file";show("s-file")})}'
+       . 'navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}}).then(function(s){st=s;$("video").srcObject=s;show("s-cam");return $("video").play()}).catch(function(e){mode="file";if(e&&e.name==="NotAllowedError")$("file-why").textContent="カメラの使用が許可されなかったため、写真を撮って送る方法に切り替えました。許可するには、ブラウザのサイトの設定でカメラを許可してください。";show("s-file")})}'
        . 'function send(src,w,h){var k=Math.min(1,1600/Math.max(w,h)),c=$("cv");c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext("2d").drawImage(src,0,0,c.width,c.height);stop();show("s-wait");'
        . 'c.toBlob(function(b){var fd=new FormData();fd.append("image",b,"qr.jpg");fetch(' . json_encode(kt_u('scan_api')) . ',{method:"POST",body:fd}).then(function(r){return r.json()}).then(function(j){if(j.ok&&j.url){location.href=j.url}else{$("errmsg").textContent=j.error||"読み取れませんでした";show("s-err")}}).catch(function(){$("errmsg").textContent="通信できませんでした。電波の状態を確かめてください。";show("s-err")})},"image/jpeg",0.9)}'
        . '$("b-shot").onclick=function(){var v=$("video");if(v.videoWidth)send(v,v.videoWidth,v.videoHeight)};$("b-file").onclick=function(){$("file").value="";$("file").click()};'
@@ -343,7 +348,7 @@ function kt_api_scan(): void
     if (!kt_can_inspect()) { $out(403, array('ok' => false, 'error' => '暗証の入力が必要です')); return; }
     $f = $_FILES['image'] ?? null;
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !$f || $f['error'] !== UPLOAD_ERR_OK) { $out(400, array('ok' => false, 'error' => '画像が届いていません')); return; }
-    if ($f['size'] > 8 * 1024 * 1024 || !@getimagesize($f['tmp_name'])) { $out(415, array('ok' => false, 'error' => '画像を読めませんでした')); return; }
+    if ($f['size'] > 12 * 1024 * 1024 || !@getimagesize($f['tmp_name'])) { $out(415, array('ok' => false, 'error' => '画像を読めませんでした')); return; }
     if (!function_exists('imagecreatefromstring')) { $out(500, array('ok' => false, 'error' => 'サーバーに PHP の GD が入っていないため、QRコードを読めません。一覧から設備を選んでください。')); return; }
     $text = kt_qr_read($f['tmp_name']);
     if ($text === null) { $out(200, array('ok' => false, 'error' => 'QRコードを読み取れませんでした。QRコードを枠いっぱいに、明るい場所で撮影してください。')); return; }
@@ -418,13 +423,17 @@ function kt_page_check(): void
             $memo = trim(mb_substr((string)($_POST['memo'] ?? ''), 0, 500)); $who = trim(mb_substr((string)($_POST['who'] ?? ''), 0, 30));
             if (!$err && $who === '') $err = '点検した人の名前を入れてください。';
             if (!$err && $ng && $memo === '') $err = '不良の項目があるときは、状況をメモに書いてください。';
+            $photo = null;
+            if (!$err && isset($_FILES['photo']) && $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE) {
+                $photo = kt_save_photo($_FILES['photo']);
+                if ($photo === null) $err = '写真を保存できませんでした。12MB までの写真を選び直すか、写真なしで保存してください。';
+            }
             if (!$err) {
-                $photo = isset($_FILES['photo']) && $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE ? kt_save_photo($_FILES['photo']) : null;
                 $res = $ng ? 'ng' : 'ok'; $now = date('Y-m-d H:i:s'); $db = kt_db();
                 $db->prepare('INSERT INTO records (equipment_id,at,inspector,result,items,memo,photo) VALUES (?,?,?,?,?,?,?)')->execute(array($e['id'], $now, $who, $res, json_encode($items), $memo, $photo));
                 $rid = (int)$db->lastInsertId();
                 $db->prepare('UPDATE equipment SET last_at=?, last_result=?, next_due=? WHERE id=?')->execute(array($now, $res, date('Y-m-d', strtotime('+' . (int)$e['cycle_days'] . ' days')), $e['id']));
-                setcookie('kt_who', $who, array('expires' => time() + 86400 * 365, 'path' => dirname(kt_self()) . '/', 'secure' => kt_https(), 'samesite' => 'Lax'));
+                setcookie('kt_who', $who, array('expires' => time() + 86400 * 365, 'path' => kt_cookie_path(), 'secure' => kt_https(), 'samesite' => 'Lax'));
                 kt_head('保存しました｜Kurage 点検'); kt_top('');
                 echo '<div class="res ' . $res . '"><b>' . ($res === 'ok' ? '良好' : '不良あり') . '</b>' . h($e['name']) . ' の点検を記録しました</div>';
                 if ($ng) echo '<div class="card"><h2>不良の項目</h2><ul style="margin:0;padding-left:20px">' . implode('', array_map(fn($x) => '<li>' . h($x) . '</li>', $ng)) . '</ul><p style="margin-top:8px">' . nl2br(h($memo)) . '</p></div>';
@@ -453,7 +462,9 @@ function kt_page_check(): void
        . '<label class="f" for="photo">写真（任意）</label><input type="file" id="photo" name="photo" accept="image/*" capture="environment" style="font-size:15px;max-width:100%">'
        . '<label class="f" for="who">点検した人</label><input type="text" id="who" name="who" value="' . h($who) . '" maxlength="30" autocomplete="name" placeholder="例: 田中"></div>'
        . '<div class="row"><button class="btn big">点検を保存する</button><a class="btn gray" href="' . h(kt_u()) . '">保存せずに戻る</a></div></form>'
-       . '<script>document.getElementById("allok").onclick=function(){document.querySelectorAll(\'input[type=radio][value=ok]\').forEach(function(r){r.checked=true})};</script>';
+       . '<script>document.getElementById("allok").onclick=function(){document.querySelectorAll(\'input[type=radio][value=ok]\').forEach(function(r){r.checked=true})};'
+       // 写真は長い辺1600まで縮めてから送る（サーバーの upload_max_filesize を超えないように）。うまくいかなければふつうに送る
+       . '(function(){var f=document.getElementById("photo").form,busy=false;f.addEventListener("submit",function(ev){var inp=document.getElementById("photo"),file=inp.files&&inp.files[0];if(busy||!file||!window.fetch||!window.FormData||!/^image\//.test(file.type))return;ev.preventDefault();busy=true;var img=new Image(),u=URL.createObjectURL(file),plain=function(){HTMLFormElement.prototype.submit.call(f)};img.onerror=plain;img.onload=function(){var k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement("canvas");c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(function(b){if(!b){plain();return}var fd=new FormData(f);fd.set("photo",b,"photo.jpg");fetch(f.action,{method:"POST",body:fd,credentials:"same-origin"}).then(function(r){return r.text()}).then(function(h){document.open();document.write(h);document.close()}).catch(plain)},"image/jpeg",0.85)};img.src=u})})();</script>';
     kt_foot();
 }
 
@@ -521,7 +532,7 @@ function kt_page_manage(): void
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && kt_csrf_ok()) {
         $act = (string)($_POST['act'] ?? '');
         if ($act === 'add') {
-            $name = trim(mb_substr((string)($_POST['name'] ?? ''), 0, 60)); $kind = (string)($_POST['kind'] ?? 'other'); $kinds = KT_KINDS;
+            $name = trim(mb_substr((string)($_POST['name'] ?? ''), 0, 60)); $kind = (string)($_POST['kind'] ?? 'other'); $kinds = kt_kinds();
             if ($name === '' || !isset($kinds[$kind])) $err = '設備の名前と種類を入れてください。';
             elseif (KT_DEMO && (int)$db->query('SELECT COUNT(*) FROM equipment')->fetchColumn() >= 40) $err = 'デモでは40台まで登録できます。';
             else {
@@ -541,7 +552,7 @@ function kt_page_manage(): void
     echo '<div class="card"><h2>設備を登録する</h2><form method="post">' . kt_csrf() . '<input type="hidden" name="act" value="add">'
        . '<label class="f" for="name">設備の名前</label><input type="text" id="name" name="name" maxlength="60" placeholder="例: 消火器 3階 休憩室" required>'
        . '<div class="two"><div><label class="f" for="kind">種類（点検表）</label><select id="kind" name="kind">';
-    foreach (KT_KINDS as $key => $k) echo '<option value="' . h($key) . '" data-d="' . (int)$k[1] . '">' . h($k[0]) . '（' . h(kt_days_label((int)$k[1])) . '）</option>';
+    foreach (kt_kinds() as $key => $k) echo '<option value="' . h($key) . '" data-d="' . (int)$k[1] . '">' . h($k[0]) . '（' . h(kt_days_label((int)$k[1])) . '）</option>';
     echo '</select></div><div><label class="f" for="days">点検の間隔（日）</label><input type="number" id="days" name="days" min="1" max="3650" value="180"></div></div>'
        . '<label class="f" for="place">場所</label><input type="text" id="place" name="place" maxlength="40" placeholder="例: 本社 3階">'
        . '<label class="f" for="note">メモ（任意）</label><input type="text" id="note" name="note" maxlength="200" placeholder="例: 2024年製・ABC粉末10型">'
@@ -587,7 +598,7 @@ function kt_page_pin(string $back): void
         $err = '暗証が違います。'; usleep(600000);
     }
     kt_head('暗証｜Kurage 点検'); kt_top('');
-    echo '<div class="card"><h1>点検する人の暗証</h1><p class="mut">点検を記録するには、暗証を入れてください。この端末では次から聞きません。</p>' . ($err ? '<div class="err">' . h($err) . '</div>' : '')
+    echo '<div class="card"><h1>点検する人の暗証</h1><p class="mut">点検の画面を開くには、暗証を入れてください。このブラウザを閉じるまでは、もう聞きません。</p>' . ($err ? '<div class="err">' . h($err) . '</div>' : '')
        . '<form method="post"><input type="password" name="pin" inputmode="numeric" autocomplete="off" required><div class="row"><button class="btn">次へ</button></div></form></div>';
     kt_foot();
 }

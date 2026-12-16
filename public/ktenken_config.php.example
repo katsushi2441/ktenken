@@ -2,11 +2,16 @@
 /** Kurage 点検 の設定。このファイルを ktenken_config.php という名前で、ktenken.php と同じ場所に置く。 */
 define('KT_ORG_NAME', '株式会社サンプル 本社工場');   // 画面の上に出す会社・施設の名前
 define('KT_ADMIN_PASS', 'ここを長い合言葉に変える');     // 設備の登録・記録の一覧に入る合言葉
-define('KT_INSPECT_PIN', '');                          // 点検する人の暗証（空なら暗証なし）
+define('KT_INSPECT_PIN', '');                          // 点検する人の暗証。決めると、一覧・設備の画面・撮影・点検表・写真が暗証のあとに開く
+                                                       // （空なら暗証なし＝URL を知っている人は誰でも一覧・記録・写真を見て記録できる）
 define('KT_SOON_DAYS', 14);                            // 期限の何日前から「まもなく期限」にするか
 define('KT_API_TOKEN', '');                            // AI（MCP）の窓口の合言葉。空なら窓口は閉じている（docs/02_ai_mcp.md）
 
-// 点検表を変える・足すときは KT_KINDS を書く（'記号' => [名前, 点検の間隔（日）, [項目…]]）。書かなければ標準の6種類。
+// 点検表を足す・変えるときは KT_KINDS を書く（'記号' => [名前, 点検の間隔（日）, [項目…]]）。
+// 書いたものは標準の6種類（shokaki・aed・yudoto・forklift・car・other）に足され、同じ記号なら差し替わる。
+// データ（SQLite と写真）の置き場を公開フォルダの外にするとき（書かなければ ktenken.php の隣の ktenken_data/）
+// define('KT_DATA_DIR', '/home/あなた/ktenken_data');
+
 // define('KT_KINDS', array(
 //     'compressor' => array('コンプレッサー', 7, array('圧力計：規定の範囲', 'ドレン：排出した', '異音・振動：ない', 'オイル：量・汚れ')),
 //     'other'      => array('そのほかの設備', 30, array('外観：破損・汚れがない', '動作：ふだんどおり動く')),
