@@ -46,7 +46,7 @@
 | `demo/` | デモ（proto.exbridge.jp/ktenken/）の説明ページと設定 |
 | `docs/01_setup.md` | 置き方の説明書 |
 | `scripts/build_package.sh` | 配布用の zip を作る |
-| `tests/make_fake_cam.py`・`tests/e2e.py`・`tests/e2e_file.py` | カメラ映像の代わりの動画を流す通し試験（`e2e.py ok` / `e2e.py unknown`）と、カメラの映像が使えない端末の写真の入力の試験 |
+| `tests/make_fake_cam.py`・`tests/e2e.py`・`tests/e2e_file.py`・`tests/e2e_photo.py` | カメラ映像の代わりの動画を流す通し試験（`e2e.py ok` / `e2e.py unknown`）、カメラの映像が使えない端末の写真の入力の試験、大きな写真が縮んで正しい向きで残るかの試験 |
 
 ## デモの作り
 
