@@ -248,11 +248,14 @@ function kt_foot(): void
 }
 function kt_csrf(): string { if (empty($_SESSION['kt_csrf'])) $_SESSION['kt_csrf'] = bin2hex(random_bytes(16)); return '<input type="hidden" name="csrf" value="' . h($_SESSION['kt_csrf']) . '">'; }
 function kt_csrf_ok(): bool { return isset($_SESSION['kt_csrf'], $_POST['csrf']) && hash_equals((string)$_SESSION['kt_csrf'], (string)$_POST['csrf']); }
-function kt_is_admin(): bool { return KT_DEMO || !empty($_SESSION['kt_admin']); }
-function kt_can_inspect(): bool { return KT_INSPECT_PIN === '' || !empty($_SESSION['kt_pin']) || kt_is_admin() && !KT_DEMO; }
+/* 入った印は、置いた場所と合言葉・暗証に結び付ける（同じドメインに2つ置いても、片方の印でもう片方に入れない。変えると前の印は使えない） */
+function kt_sess_key(string $what, string $secret): string { return hash('sha256', $what . "\0" . __DIR__ . "\0" . $secret); }
+function kt_is_admin(): bool { return KT_DEMO || (KT_ADMIN_PASS !== '' && hash_equals(kt_sess_key('admin', (string)KT_ADMIN_PASS), (string)($_SESSION['kt_admin'] ?? ''))); }
+function kt_can_inspect(): bool { return KT_INSPECT_PIN === '' || hash_equals(kt_sess_key('pin', (string)KT_INSPECT_PIN), (string)($_SESSION['kt_pin'] ?? '')) || kt_is_admin() && !KT_DEMO; }
 function kt_eq_by_token(string $t): ?array { $s = kt_db()->prepare('SELECT * FROM equipment WHERE token = ? AND active = 1'); $s->execute(array($t)); return $s->fetch() ?: null; }
 
 /* ================= 入口 ================= */
+session_set_cookie_params(array('lifetime' => 0, 'path' => rtrim(str_replace('\\', '/', dirname(kt_self())), '/') . '/', 'secure' => kt_https(), 'httponly' => true, 'samesite' => 'Lax'));
 session_name('ktenken'); session_start();
 $p = (string)($_GET['p'] ?? '');
 if (isset($_GET['e']) && $p === '') $p = 'check';
@@ -582,7 +585,7 @@ function kt_page_login(string $back): void
 {
     $err = '';
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-        if (KT_ADMIN_PASS !== '' && hash_equals((string)KT_ADMIN_PASS, (string)($_POST['pass'] ?? ''))) { session_regenerate_id(true); $_SESSION['kt_admin'] = 1; header('Location: ' . kt_u($back === 'csv' ? 'records' : $back)); return; }
+        if (KT_ADMIN_PASS !== '' && hash_equals((string)KT_ADMIN_PASS, (string)($_POST['pass'] ?? ''))) { session_regenerate_id(true); $_SESSION['kt_admin'] = kt_sess_key('admin', (string)KT_ADMIN_PASS); header('Location: ' . kt_u($back === 'csv' ? 'records' : $back)); return; }
         $err = '合言葉が違います。'; usleep(600000);
     }
     kt_head('管理画面｜Kurage 点検'); kt_top('');
@@ -594,7 +597,7 @@ function kt_page_pin(string $back): void
 {
     $err = '';
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-        if (hash_equals((string)KT_INSPECT_PIN, (string)($_POST['pin'] ?? ''))) { $_SESSION['kt_pin'] = 1; header('Location: ' . (isset($_GET['e']) ? kt_u('check', array('e' => (string)$_GET['e'])) : kt_u($back === 'pin' ? '' : $back))); return; }
+        if (hash_equals((string)KT_INSPECT_PIN, (string)($_POST['pin'] ?? ''))) { $_SESSION['kt_pin'] = kt_sess_key('pin', (string)KT_INSPECT_PIN); header('Location: ' . (isset($_GET['e']) ? kt_u('check', array('e' => (string)$_GET['e'])) : kt_u($back === 'pin' ? '' : $back))); return; }
         $err = '暗証が違います。'; usleep(600000);
     }
     kt_head('暗証｜Kurage 点検'); kt_top('');
