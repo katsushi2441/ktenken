@@ -15,7 +15,8 @@
 - 画面の「QRを撮って点検する」で撮影 → サーバーで QR を読んで点検表へ（保存したら続けて次の設備へ）
 - 項目ごとの 良・不良・対象外、メモ（不良があるときは必須）、写真1枚、点検した人の名前
 - 設備ごとの点検の間隔から次回の期限を計算。不良あり・期限切れ・まもなく期限・良好を一覧の上に数で表示
-- 月ごとの記録の一覧・印刷・CSV
+- 月ごとの記録の一覧・印刷・CSV（最後の列は「対象外の項目」。2026-12-26 の版で足した）
+- 設備ごとの記録と写真を30件ずつさかのぼって見る
 - 点検表は6種類入り（消火器・AED・誘導灯と非常灯・フォークリフト始業前・社用車の日常点検・そのほか）。設定ファイルで差し替え・追加
 - AI（MCP）の窓口。Claude などから、設備と状態・点検が要る設備・点検の記録を読める（読むだけ。合言葉を設定したときだけ開く）
 
@@ -47,6 +48,7 @@
 | `public/lib/zxing/` | QR の読み取り（khanamiryan/php-qrcode-detector-decoder・MIT / Apache-2.0） |
 | `public/lib/qrcode.min.js` | QR の作成（qrcode-generator 1.4.4・MIT。表示は `lib/NOTICE.txt`） |
 | `public/ktenken_mcp.php` | AI（MCP）のブリッジ。手元の PC で動かす（サーバーに置いても、ブラウザから開くと 404）。[docs/02_ai_mcp.md](docs/02_ai_mcp.md) |
+| `tests/check_records.py` | 暗証が切れたときの入力の残り・「対象外」の表示・古い記録の表示の試験 |
 | `demo/` | デモ（proto.exbridge.jp/ktenken/）の説明ページと設定 |
 | `docs/01_setup.md` | 置き方の説明書 |
 | `scripts/build_package.sh` | 配布用の zip を作る |

@@ -406,7 +406,7 @@ function kt_api_mcp(): void
                 if ($id && (int)$x['equipment_id'] !== $id) continue;
                 if ($only_ng && $x['result'] !== 'ng') continue;
                 $res[] = array('at' => $x['at'], 'equipment_id' => (int)$x['equipment_id'], 'equipment' => $x['name'], 'kind' => $x['kind_name'], 'place' => (string)$x['place'],
-                    'result' => $x['result'] === 'ng' ? '不良あり' : '良好', 'ng_items' => $x['ng'], 'memo' => (string)$x['memo'], 'inspector' => (string)$x['inspector'], 'has_photo' => !empty($x['photo']));
+                    'result' => $x['result'] === 'ng' ? '不良あり' : '良好', 'ng_items' => $x['ng'], 'na_items' => $x['na'], 'memo' => (string)$x['memo'], 'inspector' => (string)$x['inspector'], 'has_photo' => !empty($x['photo']));
             }
         } else { $out(400, array('ok' => false, 'error' => '知らない cmd です: ' . $cmd)); return; }
     } catch (InvalidArgumentException $e) { $out(400, array('ok' => false, 'error' => $e->getMessage())); return; }
@@ -446,6 +446,12 @@ function kt_page_check(): void
             }
         }
     }
+    // 暗証の確認が切れて入れ直したときは、選んだ内容を戻す（保存はまだ）
+    if (($_SESSION['kt_keep']['e'] ?? '') === $e['token']) {
+        $kv = $_SESSION['kt_keep']['v']; unset($_SESSION['kt_keep']);
+        $_POST += array('i' => is_array($kv['i'] ?? null) ? $kv['i'] : array(), 'memo' => is_string($kv['memo'] ?? null) ? $kv['memo'] : '', 'who' => is_string($kv['who'] ?? null) ? $kv['who'] : '');
+        $err = $err ?: '選んだ内容を戻しました。まだ保存していません。確かめてから「点検を保存する」を押してください。';
+    }
     $st = kt_status($e); $who = (string)($_POST['who'] ?? ($_COOKIE['kt_who'] ?? ''));
     kt_head($e['name'] . '｜Kurage 点検'); kt_top('');
     echo '<div class="card"><p class="mut" style="margin:0">' . h($k[0]) . '・' . h($e['place']) . '</p><h1>' . h($e['name']) . '</h1><p style="margin:0"><span class="tag ' . $st[0] . '">' . h($st[1]) . '</span> <span class="mut">'
@@ -480,17 +486,21 @@ function kt_page_equip(): void
     echo '<div class="card"><p class="mut" style="margin:0">' . h($k[0]) . '・' . h($e['place']) . '・' . h(kt_days_label((int)$e['cycle_days'])) . '</p><h1>' . h($e['name']) . '</h1><p><span class="tag ' . $st[0] . '">' . h($st[1]) . '</span> <span class="mut">'
        . ($e['last_at'] ? '前回 ' . h(substr($e['last_at'], 0, 10)) . '・次回の期限 ' . h($e['next_due']) : 'まだ点検していません') . '</span></p>'
        . '<div class="row"><a class="btn big" href="' . h(kt_u('check', array('e' => $e['token']))) . '">この設備を点検する</a></div></div><div class="card"><h2>点検の記録</h2>';
-    $r = kt_db()->prepare('SELECT * FROM records WHERE equipment_id = ? ORDER BY at DESC LIMIT 30'); $r->execute(array($e['id'])); $rows = $r->fetchAll();
+    $pg = max(0, min(100000, (int)($_GET['pg'] ?? 0)));   // 30件ずつ。古い記録と写真も画面から見られるように
+    $r = kt_db()->prepare('SELECT * FROM records WHERE equipment_id = ? ORDER BY at DESC, id DESC LIMIT 31 OFFSET ' . ($pg * 30)); $r->execute(array($e['id'])); $rows = $r->fetchAll();
+    $more = count($rows) > 30; $rows = array_slice($rows, 0, 30);
     if (!$rows) echo '<p class="mut">まだ記録がありません。</p>';
     foreach ($rows as $x) {
-        $items = json_decode($x['items'], true) ?: array(); $ng = array();
-        foreach ($items as $i => $v) if ($v === 'ng' && isset($k[2][$i])) $ng[] = $k[2][$i];
+        $items = json_decode($x['items'], true) ?: array(); $ng = $na = array();
+        foreach ($items as $i => $v) if (isset($k[2][$i])) { if ($v === 'ng') $ng[] = $k[2][$i]; elseif ($v === 'na') $na[] = $k[2][$i]; }
         echo '<div class="item"><p style="font-weight:400"><b>' . h(substr($x['at'], 0, 16)) . '</b>　' . h($x['inspector']) . '　<span class="tag ' . h($x['result']) . '">' . ($x['result'] === 'ok' ? '良好' : '不良あり') . '</span></p>';
         if ($ng) echo '<p class="mut" style="margin:0">不良: ' . h(implode(' ／ ', $ng)) . '</p>';
+        if ($na) echo '<p class="mut" style="margin:0">対象外: ' . h(implode(' ／ ', $na)) . '</p>';
         if ($x['memo'] !== null && $x['memo'] !== '') echo '<p style="margin:4px 0 0;font-weight:400;font-size:14px">' . nl2br(h($x['memo'])) . '</p>';
         if ($x['photo']) echo '<img class="photo" src="' . h(kt_u('photo', array('f' => $x['photo']))) . '" alt="点検の写真" loading="lazy">';
         echo '</div>';
     }
+    if ($pg || $more) echo '<p class="noprint" style="display:flex;gap:8px;margin-top:12px">' . ($pg ? '<a class="btn sm ghost" href="' . h(kt_u('equip', array('id' => $e['id'], 'pg' => $pg - 1))) . '">新しい30件</a>' : '') . ($more ? '<a class="btn sm ghost" href="' . h(kt_u('equip', array('id' => $e['id'], 'pg' => $pg + 1))) . '">前の30件</a>' : '') . '</p>';
     echo '</div>';
     kt_foot();
 }
@@ -505,7 +515,7 @@ function kt_records(string $ym): array
 {
     $s = kt_db()->prepare('SELECT r.*, e.name, e.kind, e.place FROM records r JOIN equipment e ON e.id = r.equipment_id WHERE substr(r.at,1,7) = ? ORDER BY r.at DESC');
     $s->execute(array($ym)); $rows = $s->fetchAll();
-    foreach ($rows as &$x) { $k = kt_kind($x['kind']); $ng = array(); foreach (json_decode($x['items'], true) ?: array() as $i => $v) if ($v === 'ng' && isset($k[2][$i])) $ng[] = $k[2][$i]; $x['ng'] = $ng; $x['kind_name'] = $k[0]; } unset($x);
+    foreach ($rows as &$x) { $k = kt_kind($x['kind']); $ng = $na = array(); foreach (json_decode($x['items'], true) ?: array() as $i => $v) if (isset($k[2][$i])) { if ($v === 'ng') $ng[] = $k[2][$i]; elseif ($v === 'na') $na[] = $k[2][$i]; } $x['ng'] = $ng; $x['na'] = $na; $x['kind_name'] = $k[0]; } unset($x);
     return $rows;
 }
 function kt_page_records(): void
@@ -516,7 +526,7 @@ function kt_page_records(): void
        . '<form method="get" class="noprint" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><input type="hidden" name="p" value="records"><input type="month" name="ym" value="' . h($ym) . '" style="font-size:16px;padding:8px;border:2px solid var(--line);border-radius:10px"><button class="btn sm">表示する</button>'
        . '<button type="button" class="btn sm ghost" onclick="print()">印刷する</button><a class="btn sm ghost" href="' . h(kt_u('csv', array('ym' => $ym))) . '">CSVで書き出す</a></form>'
        . '<div class="scroll-x"><table class="stack"><tr><th>日時</th><th>設備</th><th>場所</th><th>結果</th><th>不良の項目・メモ</th><th>点検した人</th></tr>';
-    foreach ($rows as $x) echo '<tr><td style="white-space:nowrap">' . h(substr($x['at'], 5, 11)) . '</td><td class="main" style="min-width:150px">' . h($x['name']) . '</td><td data-l="場所">' . h($x['place']) . '</td><td><span class="tag ' . h($x['result']) . '">' . ($x['result'] === 'ok' ? '良好' : '不良あり') . '</span></td><td style="min-width:180px">' . h(implode(' ／ ', $x['ng'])) . ($x['memo'] ? ($x['ng'] ? '<br>' : '') . h($x['memo']) : '') . '</td><td data-l="点検した人">' . h($x['inspector']) . '</td></tr>';
+    foreach ($rows as $x) echo '<tr><td style="white-space:nowrap">' . h(substr($x['at'], 5, 11)) . '</td><td class="main" style="min-width:150px">' . h($x['name']) . '</td><td data-l="場所">' . h($x['place']) . '</td><td><span class="tag ' . h($x['result']) . '">' . ($x['result'] === 'ok' ? '良好' : '不良あり') . '</span></td><td style="min-width:180px">' . h(implode(' ／ ', $x['ng'])) . ($x['memo'] ? ($x['ng'] ? '<br>' : '') . h($x['memo']) : '') . ($x['na'] ? '<div class="mut">対象外: ' . h(implode(' ／ ', $x['na'])) . '</div>' : '') . '</td><td data-l="点検した人">' . h($x['inspector']) . '</td></tr>';
     if (!$rows) echo '<tr><td colspan="6" class="mut">この月の記録はありません。</td></tr>';
     echo '</table></div></div>';
     kt_foot();
@@ -525,8 +535,8 @@ function kt_page_csv(): void
 {
     $ym = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['ym'] ?? '')) ? $_GET['ym'] : date('Y-m');
     header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename="ktenken_' . $ym . '.csv"');
-    $o = fopen('php://output', 'w'); fwrite($o, "\xEF\xBB\xBF"); fputcsv($o, array('日時', '設備', '種類', '場所', '結果', '不良の項目', 'メモ', '点検した人'));
-    foreach (kt_records($ym) as $x) fputcsv($o, array($x['at'], $x['name'], $x['kind_name'], $x['place'], $x['result'] === 'ok' ? '良好' : '不良あり', implode(' / ', $x['ng']), $x['memo'], $x['inspector']));
+    $o = fopen('php://output', 'w'); fwrite($o, "\xEF\xBB\xBF"); fputcsv($o, array('日時', '設備', '種類', '場所', '結果', '不良の項目', 'メモ', '点検した人', '対象外の項目'));
+    foreach (kt_records($ym) as $x) fputcsv($o, array($x['at'], $x['name'], $x['kind_name'], $x['place'], $x['result'] === 'ok' ? '良好' : '不良あり', implode(' / ', $x['ng']), $x['memo'], $x['inspector'], implode(' / ', $x['na'])));
 }
 
 function kt_page_manage(): void
@@ -597,11 +607,13 @@ function kt_page_pin(string $back): void
 {
     $err = '';
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-        if (hash_equals((string)KT_INSPECT_PIN, (string)($_POST['pin'] ?? ''))) { $_SESSION['kt_pin'] = kt_sess_key('pin', (string)KT_INSPECT_PIN); header('Location: ' . (isset($_GET['e']) ? kt_u('check', array('e' => (string)$_GET['e'])) : kt_u($back === 'pin' ? '' : $back))); return; }
-        $err = '暗証が違います。'; usleep(600000);
+        $keep = json_decode((string)($_POST['keep'] ?? ''), true);
+        if (!isset($_POST['pin'])) { $keep = array('i' => $_POST['i'] ?? array(), 'memo' => $_POST['memo'] ?? '', 'who' => $_POST['who'] ?? ''); $err = '時間がたったため、暗証の確認が切れました。まだ保存していません。暗証を入れると、選んだ内容を残したまま点検表に戻ります（写真は選び直してください）。'; }
+        elseif (hash_equals((string)KT_INSPECT_PIN, (string)$_POST['pin'])) { if (is_array($keep) && isset($_GET['e'])) $_SESSION['kt_keep'] = array('e' => (string)$_GET['e'], 'v' => $keep); $_SESSION['kt_pin'] = kt_sess_key('pin', (string)KT_INSPECT_PIN); header('Location: ' . (isset($_GET['e']) ? kt_u('check', array('e' => (string)$_GET['e'])) : kt_u($back === 'pin' ? '' : $back))); return; }
+        if (isset($_POST['pin'])) { $err = '暗証が違います。'; usleep(600000); }
     }
     kt_head('暗証｜Kurage 点検'); kt_top('');
     echo '<div class="card"><h1>点検する人の暗証</h1><p class="mut">点検の画面を開くには、暗証を入れてください。このブラウザを閉じるまでは、もう聞きません。</p>' . ($err ? '<div class="err">' . h($err) . '</div>' : '')
-       . '<form method="post"><input type="password" name="pin" inputmode="numeric" autocomplete="off" required><div class="row"><button class="btn">次へ</button></div></form></div>';
+       . '<form method="post">' . (!empty($keep) && is_array($keep) ? '<input type="hidden" name="keep" value="' . h(json_encode($keep, JSON_UNESCAPED_UNICODE)) . '">' : '') . '<input type="password" name="pin" inputmode="numeric" autocomplete="off" required><div class="row"><button class="btn">次へ</button></div></form></div>';
     kt_foot();
 }

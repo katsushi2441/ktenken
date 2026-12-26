@@ -55,7 +55,7 @@ $TOOLS = [
     ['name' => 'kt_summary', 'description' => '全体の数（設備の台数・状態ごとの台数・今月の点検の件数と不良ありの件数）。最初にこれを読む。', 'inputSchema' => $S([])],
     ['name' => 'kt_equipment', 'description' => '設備の一覧（ID・名前・種類・場所・点検の間隔・状態・最後に点検した日時・次の期限）。q で名前・種類・場所・状態を絞れる。', 'inputSchema' => $S(['q' => $str('絞り込む言葉（例: 消火器、2階、期限切れ）。省くと全部')])],
     ['name' => 'kt_due', 'description' => '点検が要る設備（不良あり・期限切れ・未点検・今日が期限・まもなく期限）。良好な設備は入らない。', 'inputSchema' => $S([])],
-    ['name' => 'kt_records', 'description' => '月の点検の記録（日時・設備・結果・不良の項目・メモ・点検した人・写真の有無）を新しい順に。', 'inputSchema' => $S(['month' => $str('YYYY-MM（省くと今月）'), 'equipment_id' => ['type' => 'integer', 'description' => '設備の ID で絞る'], 'only_ng' => ['type' => 'boolean', 'description' => 'true なら不良ありの記録だけ']])],
+    ['name' => 'kt_records', 'description' => '月の点検の記録（日時・設備・結果・不良の項目・対象外の項目・メモ・点検した人・写真の有無）を新しい順に。', 'inputSchema' => $S(['month' => $str('YYYY-MM（省くと今月）'), 'equipment_id' => ['type' => 'integer', 'description' => '設備の ID で絞る'], 'only_ng' => ['type' => 'boolean', 'description' => 'true なら不良ありの記録だけ']])],
 ];
 $MAP = ['kt_summary' => 'summary', 'kt_equipment' => 'equipment', 'kt_due' => 'due', 'kt_records' => 'records'];
 
